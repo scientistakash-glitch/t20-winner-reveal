@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Winner Reveal</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#04092e;font-family:'Bebas Neue',sans-serif;}
+
+#main-canvas{position:fixed;inset:0;width:100%;height:100%;z-index:1;}
+
+/* scanlines */
+#scanlines{
+  position:fixed;inset:0;z-index:2;pointer-events:none;
+  background:repeating-linear-gradient(
+    0deg,rgba(0,0,0,0.055) 0px,rgba(0,0,0,0.055) 1px,transparent 1px,transparent 3px
+  );
+}
+
+/* impact flash — white screen pulse on ball-meets-cloud */
+#impact-flash{
+  position:fixed;inset:0;z-index:6;
+  background:#ffffff;opacity:0;pointer-events:none;
+  transition:opacity 0.5s ease-out;
+}
+
+/* ── WINNER OVERLAY ── */
+#winner-overlay{
+  position:fixed;inset:0;z-index:10;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  opacity:0;pointer-events:none;
+  background:linear-gradient(135deg,#04092e 0%,#0a1560 100%);
+  overflow:hidden;
+  transition:opacity 0s;
+}
+#winner-overlay.show{opacity:1;}
+
+#winner-overlay::before{
+  content:'';position:absolute;inset:0;pointer-events:none;
+  background:repeating-linear-gradient(
+    -55deg,transparent,transparent 60px,
+    rgba(244,124,32,.022) 60px,rgba(244,124,32,.022) 120px
+  );
+}
+
+.w-bar{position:absolute;left:0;right:0;height:6px;transform:scaleX(0);}
+.w-bar.top{top:0;background:linear-gradient(90deg,#F47C20,#FFD700,#F47C20);transform-origin:left;}
+.w-bar.bot{bottom:0;background:linear-gradient(90deg,#1535CC,#F47C20,#1535CC);transform-origin:right;}
+#winner-overlay.show .w-bar.top{animation:barIn .45s .05s ease forwards;}
+#winner-overlay.show .w-bar.bot{animation:barIn .45s .05s ease forwards;}
+
+.wcorner{position:absolute;width:55px;height:55px;border-color:#F47C20;border-style:solid;}
+.wcorner.tl{top:18px;left:18px;border-width:4px 0 0 4px;}
+.wcorner.tr{top:18px;right:18px;border-width:4px 4px 0 0;}
+.wcorner.bl{bottom:18px;left:18px;border-width:0 0 4px 4px;}
+.wcorner.br{bottom:18px;right:18px;border-width:0 4px 4px 0;}
+
+#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:1;}
+#winner-overlay.show #flash{animation:flashIt .6s ease forwards;}
+
+.gline{position:absolute;left:0;right:0;height:2px;background:rgba(244,124,32,.7);opacity:0;z-index:2;}
+
+.win-inner{position:relative;z-index:5;text-align:center;display:flex;flex-direction:column;align-items:center;}
+
+.badge{
+  font-family:'Rajdhani',sans-serif;font-size:clamp(11px,1.5vw,14px);
+  letter-spacing:10px;color:#F47C20;
+  border:1.5px solid rgba(244,124,32,.4);padding:5px 20px;border-radius:40px;
+  margin-bottom:18px;opacity:0;transform:translateY(-10px);
+}
+#winner-overlay.show .badge{animation:upIn .4s .15s forwards;}
+
+.wlabel{
+  font-family:'Bebas Neue',sans-serif;font-size:clamp(18px,3.5vw,36px);
+  letter-spacing:14px;color:rgba(255,255,255,.42);
+  opacity:0;transform:translateY(-8px);
+}
+#winner-overlay.show .wlabel{animation:upIn .4s .3s forwards;}
+
+#wname{
+  font-family:'Bebas Neue',sans-serif;
+  font-size:clamp(60px,16vw,190px);
+  line-height:.88;letter-spacing:2px;text-align:center;
+  background:linear-gradient(150deg,#fff 0%,#FFD700 30%,#F47C20 65%,#fff 100%);
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;
+  opacity:0;transform:scale(3.5) translateY(15px);filter:blur(18px);
+}
+#winner-overlay.show #wname{animation:slamIn .75s .55s cubic-bezier(0.22,1,0.36,1) forwards;}
+
+#wline{
+  height:5px;width:0;margin-top:14px;border-radius:3px;
+  background:linear-gradient(90deg,#F47C20,#FFD700,#F47C20);
+  box-shadow:0 0 18px #F47C20,0 0 40px rgba(244,124,32,.4);
+}
+#winner-overlay.show #wline{animation:lineIn .5s 1.2s ease forwards;}
+
+.wtrophies{
+  font-size:clamp(24px,3.5vw,42px);margin-top:24px;letter-spacing:18px;
+  filter:drop-shadow(0 0 14px rgba(255,215,0,.8));opacity:0;
+}
+#winner-overlay.show .wtrophies{animation:upIn .5s 1.8s forwards;}
+
+/* lottie ball */
+#lottie-ball{
+  position:fixed;
+  width:340px;height:340px;
+  z-index:5;
+  pointer-events:none;
+  opacity:0;
+  transition:opacity 0.9s cubic-bezier(0.4, 0, 0.2, 1);
+  /* start off-screen bottom-left */
+  left:-180px;
+  top:calc(100% + 180px);
+  transform:translate(0,0);
+}
+
+
+@keyframes barIn  {to{transform:scaleX(1);}}
+@keyframes flashIt{0%{opacity:.9}20%{opacity:0}45%{opacity:.55}65%{opacity:0}85%{opacity:.28}100%{opacity:0}}
+@keyframes upIn   {to{opacity:1;transform:translateY(0);}}
+@keyframes slamIn {to{opacity:1;transform:scale(1) translateY(0);filter:blur(0);}}
+@keyframes lineIn {to{width:min(580px,78vw);}}
+</style>
+</head>
+<body>
+
+<canvas id="main-canvas"></canvas>
+<div id="lottie-ball"></div>
+<div id="scanlines"></div>
+<div id="impact-flash"></div>
+
+<div id="winner-overlay">
+  <div id="flash"></div>
+  <div class="w-bar top"></div>
+  <div class="w-bar bot"></div>
+  <div class="wcorner tl"></div><div class="wcorner tr"></div>
+  <div class="wcorner bl"></div><div class="wcorner br"></div>
+  <div class="gline" id="gl1"></div>
+  <div class="gline" id="gl2"></div>
+  <div class="win-inner">
+    <div class="badge">✦ TODAY'S FAN POLL ✦</div>
+    <div class="wlabel">THE WINNER IS</div>
+    <div id="wname"></div>
+    <div id="wline"></div>
+    <div class="wtrophies">🏆 🏏 🏆</div>
+  </div>
+</div>
+
+
+<script>
+/* ─────────────────────────────────────
+   CONFIG  — edit these two things only
+───────────────────────────────────── */
+const PARTICIPANTS = [
+  "Aarav Mehta","Priya Nair","Rahul Sharma","Sneha Iyer",
+  "Karan Patel","Divya Rao","Arjun Singh","Meera Joshi",
+  "Rohan Verma","Ananya Gupta","Vikram Das","Pooja Shetty",
+  "Nikhil Kumar","Shruti Bose","Dev Malhotra","Riya Shah"
+];
+const WINNER = "Rahul Sharma";
+
+// Populate overlay name from WINNER so editing the constant above is enough.
+document.getElementById('wname').innerHTML =
+  WINNER.trim().toUpperCase().split(' ').join('<br>');
+
+
+/* ─────────────────────────────────────
+   CANVAS
+───────────────────────────────────── */
+const cv  = document.getElementById('main-canvas');
+const ctx = cv.getContext('2d');
+let W = cv.width  = window.innerWidth;
+let H = cv.height = window.innerHeight;
+window.addEventListener('resize', () => {
+  W = cv.width  = window.innerWidth;
+  H = cv.height = window.innerHeight;
+});
+
+/* ─────────────────────────────────────
+   PHASES
+   0 → word cloud drifts          (7 s)
+   1 → ball cuts diagonally        (2.4 s)
+   2 → winner rises from cloud     (2 s)
+   3 → overlay slams in
+───────────────────────────────────── */
+let phase = 0;
+let phaseT = 0; // timestamp when current phase started
+
+const DURATIONS = [6500, 4800, 1800];
+
+setTimeout(() => startPhase(1), DURATIONS[0]);
+setTimeout(() => startPhase(2), DURATIONS[0] + DURATIONS[1]);
+setTimeout(() => startPhase(3), DURATIONS[0] + DURATIONS[1] + DURATIONS[2]);
+
+function startPhase(p) {
+  phase = p;
+  phaseT = performance.now();
+  if (p === 1) initBall();
+  if (p === 2) initWinnerRise();
+  if (p === 3) showOverlay();
+}
+
+/* ─────────────────────────────────────
+   WORD OBJECTS
+   Colour and angle are set ONCE here,
+   never randomised again in the loop.
+───────────────────────────────────── */
+// Palette — fixed rgba strings, no per-frame randomness
+const PALETTE = [
+  [244,124,32],   // orange
+  [255,215,0],    // gold
+  [255,255,255],  // white
+  [100,140,255],  // blue-light
+  [255,180,80],   // amber
+  [180,210,255],  // ice blue
+];
+const SIZES = [10,12,14,17,20,24,29,35,43];
+
+// Grid-jittered placement: guarantees every region of the screen has names.
+const COLS = 20;
+const ROWS = 13;
+const TOTAL = COLS * ROWS;
+const cellW = window.innerWidth  / COLS;
+const cellH = window.innerHeight / ROWS;
+
+const words = [];
+for (let i = 0; i < TOTAL; i++) {
+  const c = i % COLS;
+  const r = Math.floor(i / COLS);
+
+  const name    = PARTICIPANTS[i % PARTICIPANTS.length];
+  const isWinner = name === WINNER;
+  const sz      = SIZES[Math.floor(Math.random() * SIZES.length)];
+  const col     = PALETTE[Math.floor(Math.random() * PALETTE.length)];
+  const baseA   = 0.32 + Math.random() * 0.55;
+
+  // jitter within the cell so it doesn't read as a literal grid
+  const jx = (Math.random() - 0.5) * cellW * 0.85;
+  const jy = (Math.random() - 0.5) * cellH * 0.85;
+
+  words.push({
+    name, isWinner, sz,
+    x: (c + 0.5) * cellW + jx,
+    y: (r + 0.5) * cellH + jy,
+    vx: (Math.random() - 0.5) * 0.32,
+    vy: (Math.random() - 0.5) * 0.22,
+    r: col[0], g: col[1], b: col[2],
+    baseAlpha: baseA,
+    alpha: 0,
+    angle: (Math.random() - 0.5) * 0.35,
+    sx: 0, sy: 0,
+    scattered: false,
+    fadeOut: false,
+    rising: false,
+  });
+}
+
+/* ─────────────────────────────────────
+   LOTTIE BALL
+───────────────────────────────────── */
+const lottieBallEl = document.getElementById('lottie-ball');
+const BALL_SIZE    = 340;
+let ballAnimFrame  = null;
+let impactFired    = false;
+let shakeUntil     = 0;
+
+// Pre-load during Phase 0 so the SVG is ready before Phase 1 starts.
+// autoplay:false keeps it paused and invisible until initBall() fires.
+const lottieAnim = lottie.loadAnimation({
+  container: lottieBallEl,
+  renderer:  'svg',
+  loop:      true,
+  autoplay:  false,
+  path:      'ball-anim.json'
+});
+
+function initBall() {
+  lottieAnim.play();
+  lottieBallEl.style.opacity = '1';
+  animateBallPath();
+}
+
+function animateBallPath() {
+  // Travel ends AT screen centre — the ball doesn't fly through.
+  // Subtle bezier arc with control point biased low-left for a graceful entry.
+  const P0x = -BALL_SIZE * 0.4,           P0y = window.innerHeight + BALL_SIZE * 0.4;
+  const P1x = window.innerWidth  * 0.28,  P1y = window.innerHeight * 0.62;
+  const P2x = window.innerWidth  * 0.5,   P2y = window.innerHeight * 0.5;
+
+  // Ball is only visible for the first half of Phase 1; the second half is
+  // pure debris dispersal with no ball on screen.
+  const dur = DURATIONS[1] * 0.5;
+  const t0  = performance.now();
+
+  function step(ts) {
+    const raw = Math.min((ts - t0) / dur, 1);
+
+    // Ease-out cubic — fast in, decelerating into the impact frame
+    const e = 1 - Math.pow(1 - raw, 3);
+
+    const u  = 1 - e;
+    const cx = u*u*P0x + 2*u*e*P1x + e*e*P2x;
+    const cy = u*u*P0y + 2*u*e*P1y + e*e*P2y;
+
+    lottieBallEl.style.left = (cx - BALL_SIZE/2) + 'px';
+    lottieBallEl.style.top  = (cy - BALL_SIZE/2) + 'px';
+
+    scatterWordsNear(cx, cy);
+
+    if (raw < 1) {
+      ballAnimFrame = requestAnimationFrame(step);
+    } else {
+      // BALL HITS THE WALL — impact and vanish in the same frame.
+      // The CSS opacity transition (0.9s cubic-bezier) handles the smooth fade,
+      // hidden under the white flash for the first half-second.
+      if (!impactFired) {
+        impactFired = true;
+        fireImpact(cx, cy);
+      }
+      lottieBallEl.style.opacity = '0';
+    }
+  }
+
+  ballAnimFrame = requestAnimationFrame(step);
+}
+
+function scatterWordsNear(bx, by) {
+  words.forEach(w => {
+    if (w.scattered) return;
+    const dx = w.x - bx, dy = w.y - by;
+    const d  = Math.sqrt(dx*dx + dy*dy);
+    const hitR = BALL_SIZE * 0.35 + w.sz * 2;
+    if (d < hitR) {
+      w.scattered = true;
+      const force = (1 - d / hitR) * 18;
+      const nx = dx / (d || 1), ny = dy / (d || 1);
+      w.sx = nx * force + (Math.random()-0.5) * 4;
+      w.sy = ny * force + (Math.random()-0.5) * 4;
+    }
+  });
+}
+
+// IMPACT: ball reaches screen centre. Fires three things in lockstep —
+// a white screen flash, a camera shake, and a radial shockwave originating
+// from the ball's actual position so the eye reads "the ball hit it".
+// Every word (incl. corridor-scattered) is RE-SET from the same formula so
+// the break is uniform across the whole screen.
+function fireImpact(bx, by) {
+  const fl = document.getElementById('impact-flash');
+  fl.style.transition = 'opacity 0s';
+  fl.style.opacity = '0.85';
+  requestAnimationFrame(() => {
+    fl.style.transition = 'opacity 0.5s ease-out';
+    fl.style.opacity = '0';
+  });
+
+  shakeUntil = performance.now() + 520;
+
+  // Distance over which the wave still has energy.
+  const reach = Math.hypot(W, H) * 0.7;
+
+  words.forEach(w => {
+    let dx = w.x - bx, dy = w.y - by;
+    let d  = Math.sqrt(dx*dx + dy*dy);
+
+    // Bullseye: words at the impact point get a clean random outward bearing
+    // so they don't fly off in arbitrary numerical directions.
+    if (d < 40) {
+      const a = Math.random() * Math.PI * 2;
+      dx = Math.cos(a); dy = Math.sin(a); d = 1;
+    }
+
+    // Force falls off with distance. Tight range (14–22) keeps the break uniform.
+    const falloff = Math.max(0.35, 1 - d / reach);
+    const force   = 14 + falloff * 8 + Math.random() * 2;
+
+    w.scattered = true;
+    w.sx = (dx / d) * force + (Math.random()-0.5) * 2.5;
+    w.sy = (dy / d) * force + (Math.random()-0.5) * 2.5;
+
+    // Tumble — gives the debris life
+    w.angVel = (Math.random() - 0.5) * 0.08;
+  });
+}
+
+/* ─────────────────────────────────────
+   WINNER RISE
+───────────────────────────────────── */
+let riseWord = null;
+let rise = null;
+
+function initWinnerRise() {
+  // pick winner instance closest to screen centre
+  let best = null, bestD = Infinity;
+  words.forEach(w => {
+    if (!w.isWinner) return;
+    const d = Math.hypot(w.x - W/2, w.y - H/2);
+    if (d < bestD) { bestD = d; best = w; }
+  });
+  riseWord = best;
+  riseWord.rising = true;
+
+  rise = {
+    startX: riseWord.x, startY: riseWord.y,
+    startSz: riseWord.sz, startAngle: riseWord.angle,
+    targetSz: Math.min(W, H) * 0.13,
+  };
+
+  // Debris is already in motion from the impact — don't add more velocity,
+  // just mark for fade so Phase 2 reads as a continuation, not a new event.
+  words.forEach(w => {
+    if (w === riseWord) return;
+    w.fadeOut = true;
+  });
+}
+
+/* ─────────────────────────────────────
+   UPDATE + DRAW WORDS
+───────────────────────────────────── */
+function updateDrawWords(elapsed) {
+  words.forEach(w => {
+
+    // ── Phase 0: smooth drift, fade in ──
+    if (phase === 0) {
+      // fade in smoothly
+      if (w.alpha < w.baseAlpha) w.alpha = Math.min(w.baseAlpha, w.alpha + 0.006);
+      w.x += w.vx;
+      w.y += w.vy;
+      // gentle wrap
+      if (w.x < -160) w.x = W + 80;
+      if (w.x > W+160) w.x = -80;
+      if (w.y < -50)   w.y = H + 25;
+      if (w.y > H+50)  w.y = -25;
+    }
+
+    // ── Phase 1: ball pass, scattered words fly ──
+    if (phase === 1) {
+      if (w.scattered) {
+        w.sx *= 0.985; w.sy *= 0.985;
+        w.x  += w.sx;  w.y  += w.sy;
+        w.angle += w.angVel || 0;
+      } else {
+        w.x += w.vx;   w.y += w.vy;
+      }
+    }
+
+    // ── Phase 2: winner rises, others fade out ──
+    if (phase === 2) {
+      if (w.fadeOut) {
+        w.sx *= 0.985; w.sy *= 0.985;
+        w.x  += w.sx;  w.y  += w.sy;
+        w.angle += w.angVel || 0;
+        w.alpha = Math.max(0, w.alpha - 0.012);
+      }
+      if (w.rising && rise) {
+        const t   = Math.min(elapsed / DURATIONS[2], 1);
+        // cubic ease-in-out
+        const e   = t < 0.5 ? 4*t*t*t : 1 - Math.pow(-2*t+2, 3)/2;
+        w.x       = rise.startX + (W/2 - rise.startX) * e;
+        w.y       = rise.startY + (H/2 - rise.startY) * e;
+        w.sz      = rise.startSz + (rise.targetSz - rise.startSz) * e;
+        w.angle   = rise.startAngle * (1 - e);
+        w.alpha   = 0.55 + 0.45 * e;
+      }
+    }
+
+    if (w.alpha < 0.01) return;
+
+    // ── DRAW ──
+    ctx.save();
+    ctx.globalAlpha = w.alpha;
+    ctx.translate(w.x, w.y);
+    ctx.rotate(w.angle);
+    ctx.textAlign    = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `${Math.round(w.sz)}px 'Bebas Neue', sans-serif`;
+
+    if (w.rising && phase >= 2 && rise) {
+      // gold-to-orange gradient on the rising name
+      const t = Math.min(elapsed / DURATIONS[2], 1);
+      const e = t < 0.5 ? 4*t*t*t : 1 - Math.pow(-2*t+2,3)/2;
+      const hw = w.sz * 3.5;
+      const grad = ctx.createLinearGradient(-hw, 0, hw, 0);
+      grad.addColorStop(0,   '#ffffff');
+      grad.addColorStop(0.3, '#FFD700');
+      grad.addColorStop(0.7, '#F47C20');
+      grad.addColorStop(1,   '#ffffff');
+      ctx.fillStyle   = grad;
+      ctx.shadowColor = 'rgba(255,190,60,0.95)';
+      ctx.shadowBlur  = 28 * e;
+    } else {
+      // colour was decided once at creation — no random call here
+      ctx.fillStyle = `rgba(${w.r},${w.g},${w.b},1)`;
+    }
+
+    ctx.fillText(w.name, 0, 0);
+    ctx.restore();
+  });
+}
+
+/* ─────────────────────────────────────
+   BACKGROUND
+───────────────────────────────────── */
+function drawBg() {
+  ctx.fillStyle = '#04092e';
+  ctx.fillRect(0, 0, W, H);
+
+  // subtle blue radial centre
+  const rad = ctx.createRadialGradient(W/2, H*.55, 0, W/2, H*.5, Math.max(W,H)*.68);
+  rad.addColorStop(0, 'rgba(21,53,204,0.15)');
+  rad.addColorStop(1, 'rgba(4,9,46,0)');
+  ctx.fillStyle = rad; ctx.fillRect(0, 0, W, H);
+
+  // perspective grid floor
+  ctx.save();
+  ctx.globalAlpha = 0.035;
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1;
+  const gTop = H * 0.48;
+  const cx   = W / 2;
+  for (let x = -W; x < W*2; x += 75) {
+    ctx.beginPath(); ctx.moveTo(cx, gTop); ctx.lineTo(x, H); ctx.stroke();
+  }
+  for (let row = 0; row <= 7; row++) {
+    const f    = row / 7;
+    const yPos = gTop + (H - gTop) * f;
+    const xOff = f * W * 0.62;
+    ctx.beginPath(); ctx.moveTo(cx - xOff, yPos); ctx.lineTo(cx + xOff, yPos); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/* ─────────────────────────────────────
+   CAMERA SHAKE
+───────────────────────────────────── */
+function applyShake() {
+  if (shakeUntil > performance.now()) {
+    const left = (shakeUntil - performance.now()) / 520;
+    const k    = 18 * left * left;
+    const sx   = (Math.random() - 0.5) * k * 2;
+    const sy   = (Math.random() - 0.5) * k * 2;
+    cv.style.transform           = `translate(${sx}px,${sy}px)`;
+    lottieBallEl.style.transform = `translate(${sx*0.4}px,${sy*0.4}px)`;
+  } else if (cv.style.transform) {
+    cv.style.transform = '';
+    lottieBallEl.style.transform = '';
+  }
+}
+
+/* ─────────────────────────────────────
+   RENDER LOOP
+───────────────────────────────────── */
+function loop(ts) {
+  const elapsed = ts - phaseT;
+
+  applyShake();
+  drawBg();
+  updateDrawWords(elapsed);
+
+  requestAnimationFrame(loop);
+}
+document.fonts.ready.then(() => requestAnimationFrame(loop));
+
+/* ─────────────────────────────────────
+   WINNER OVERLAY
+───────────────────────────────────── */
+function showOverlay() {
+  document.getElementById('winner-overlay').classList.add('show');
+  setTimeout(glitchFx, 380);
+}
+
+function glitchFx() {
+  const lines = [document.getElementById('gl1'), document.getElementById('gl2')];
+  let c = 0;
+  const iv = setInterval(() => {
+    lines.forEach(l => {
+      l.style.top     = Math.random() * 88 + '%';
+      l.style.opacity = Math.random() > 0.5 ? '1' : '0';
+      l.style.height  = (Math.random() * 2.5 + 1) + 'px';
+    });
+    if (++c > 14) { clearInterval(iv); lines.forEach(l => l.style.opacity = '0'); }
+  }, 72);
+}
+</script>
+</body>
+</html>
